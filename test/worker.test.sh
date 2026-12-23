@@ -107,6 +107,36 @@ for fmt in jxl avif; do
   MM_FORMAT=$fmt MM_OUT_ROOT="$w/q-$fmt" MM_ENCODER_OPTS='Q=20' "$worker" "$in/d/noise.png" >/dev/null 2>&1
   assert "$fmt: MM_ENCODER_OPTS reaches the encoder (Q=20 smaller)" '(( $(wc -c < "$w/q-$fmt/d/noise.$fmt") < $(wc -c < "$o/d/noise.$fmt") ))' 2>/dev/null
 done
+# MM_MAX_WIDTH / MM_MAX_HEIGHT: shrink to fit, keep the aspect ratio, never enlarge.
+vips black "$in/d/wide.png" 400 200 --bands 3
+vips black "$in/d/tall.png" 200 400 --bands 3
+# lim <width> <height> <file>: convert with these limits (empty = none) into a fresh $w/lim
+lim() { rm -rf -- "$w/lim"; mkdir -p "$w/lim/d"; MM_OUT_ROOT="$w/lim" MM_MAX_WIDTH="$1" MM_MAX_HEIGHT="$2" "$worker" "$in/d/$3" >/dev/null 2>&1 }
+dims() { REPLY="$(vipsheader -f width "$1" 2>/dev/null)x$(vipsheader -f height "$1" 2>/dev/null)" }
+for t in "100 - wide 100x50" "100 - tall 100x200" "- 100 wide 200x100" "- 100 tall 50x100" \
+         "100 100 wide 100x50" "100 100 tall 50x100" "300 50 wide 100x50" "400 200 wide 400x200" \
+         "1000 1000 wide 400x200" "8 - rot6 8x16" "- 8 rot6 4x8"; do
+  t=(${=t}); src="${t[3]}.png"; [[ $t[3] == rot6 ]] && src=rot6.jpg
+  lim "${t[1]#-}" "${t[2]#-}" "$src"; dims "$w/lim/d/${t[3]}.jpg"
+  assert "max ${t[1]} x ${t[2]}: ${t[3]} -> ${t[4]}" '[[ "$REPLY" == "${t[4]}" ]]'
+done
+for fmt in jxl avif; do
+  MM_FORMAT=$fmt lim 100 "" wide.png; dims "$w/lim/d/wide.$fmt"
+  assert "$fmt: max width 100 -> 100x50"       '[[ "$REPLY" == 100x50 ]]'
+done
+lim 256 256 noise.png
+assert "image within the limits: bytes unchanged" 'cmp -s "$w/lim/d/noise.jpg" "$out/d/noise.jpg"'
+# GIF -> MP4: same rules, rounded down to even dimensions (ffmpeg -i prints the stream size)
+ffmpeg -loglevel error -f lavfi -i testsrc=size=202x102:rate=5:duration=1 "$in/d/wide.gif"
+ffmpeg -loglevel error -f lavfi -i testsrc=size=102x202:rate=5:duration=1 "$in/d/tall.gif"
+vdims() { REPLY="$(ffmpeg -hide_banner -i "$1" 2>&1 | sed -nE 's/.*Video:.* ([0-9]+x[0-9]+).*/\1/p')" }
+for t in "- - wide 202x102" "101 - wide 100x50" "- 51 wide 100x50" "- 101 tall 50x100" \
+         "101 101 tall 50x100" "500 500 wide 202x102" "2 - tall 2x2"; do
+  t=(${=t}); lim "${t[1]#-}" "${t[2]#-}" "${t[3]}.gif"; vdims "$w/lim/d/${t[3]}.mp4"
+  assert "gif max ${t[1]} x ${t[2]}: ${t[3]} -> ${t[4]}" '[[ "$REPLY" == "${t[4]}" ]]'
+done
+lim 1 1 notes.txt
+assert "limits leave copied files alone"     'cmp -s "$in/d/notes.txt" "$w/lim/d/notes.txt"'
 "$worker" "$in/d/UP.PNG" >/dev/null;        assert "uppercase ext, stem kept" '[[ -s "$out/d/UP.jpg" ]]'
 # clashes are the dispatcher's job (preflight): the worker never renames, even next to a same-stem .jpg
 "$worker" "$in/d/coll.png" >/dev/null;      assert "no _2 rename in worker"   '[[ -s "$out/d/coll.jpg" && ! -e "$out/d/coll_2.jpg" ]]'

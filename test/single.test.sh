@@ -32,4 +32,12 @@ assert "directory mode: same preflight, nothing written" '[[ $rc -eq 1 && ! -e "
 "$mm" --format jxl --encoder-opts 'Q=40' "$w/a.png" "$w/o/c.jxl" >/dev/null 2>&1; rc=$?
 assert "valid encoder option converts"           '[[ $rc -eq 0 && "$(vipsheader -f vips-loader "$w/o/c.jxl")" == jxlload ]]'
 
+# --max-width / --max-height reach the worker, and the option wins over the environment
+vips black "$w/wide.png" 400 200
+MM_MAX_WIDTH=300 "$mm" --max-width 100 "$w/wide.png" "$w/o/w.jpg" >/dev/null 2>&1
+assert "--max-width 100: 100x50, wins over MM_MAX_WIDTH" '[[ "$(vipsheader -f width "$w/o/w.jpg")x$(vipsheader -f height "$w/o/w.jpg")" == 100x50 ]]'
+mkdir -p "$w/wtree"; cp "$w/wide.png" "$w/wtree/"
+"$mm" --max-height=20 "$w/wtree" "$w/wout" >/dev/null 2>&1
+assert "directory mode: --max-height=20: 40x20"   '[[ "$(vipsheader -f width "$w/wout/wide.jpg")x$(vipsheader -f height "$w/wout/wide.jpg")" == 40x20 ]]'
+
 print "failures: $fails"; exit $(( fails > 0 ))

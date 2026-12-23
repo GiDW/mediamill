@@ -72,9 +72,9 @@ Old images are not removed by a pull. Reclaim the space with `podman image prune
 ## Usage
 
 ```
-mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] <input-dir> <output-dir>
-mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] <image|gif> [<output-file>]
-mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--extract-only] <file.pdf> [<out-dir>]
+mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <input-dir> <output-dir>
+mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <image|gif> [<output-file>]
+mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--extract-only] <file.pdf> [<out-dir>]
 mediamill --help
 ```
 
@@ -112,6 +112,15 @@ mediamill --encoder-opts 'Q=85,interlace=false' ~/Pictures/IMG_0042.heic
 ```
 
 The names are libvips save options (`vips jpegsave`, `vips jxlsave`, `vips heifsave` list them). An unknown name or a bad value stops the run with exit `1` before anything is written. Settings are applied as given, including `keep=all`, which keeps EXIF and GPS. Existing outputs are not re-encoded when only the settings change: use `--force` for that.
+
+Shrink large files. Images and GIFs that exceed a limit are scaled down to fit, keeping their aspect ratio; smaller ones are never enlarged. Give one limit or both (the result then fits within both):
+
+```sh
+mediamill --max-width 1920 ~/Pictures/raw ~/Pictures/web
+mediamill --max-width 2048 --max-height 2048 ~/Pictures/raw ~/Pictures/web   # longest side at most 2048
+```
+
+The limits apply to the picture as displayed, after EXIF rotation. MP4 dimensions are rounded down to even numbers, with a minimum of 2. Files that are copied, such as existing `mp4`, `avif` and `jxl` files, keep their size, and so does everything with `--extract-only`. As with encoder settings, changing a limit does not redo existing outputs: use `--force` for that.
 
 Limit parallelism, for example on a shared machine:
 
@@ -152,10 +161,13 @@ Files are written to a temporary name and renamed when complete, so a killed run
 | `--quiet` | print nothing on stdout; failures still go to stderr and the exit code is unchanged | off |
 | `--format jpg\|jxl\|avif` | image output format | `jpg` |
 | `--encoder-opts LIST` | comma-separated encoder settings that replace the format's defaults | |
+| `--max-width N` | shrink images and GIFs wider than `N` pixels | no limit |
+| `--max-height N` | shrink images and GIFs higher than `N` pixels | no limit |
 | `--extract-only` | PDF input only: stop after extraction and rename, do not convert | off |
 | `MM_JOBS=N` | same as `--jobs`, for the wrapper | |
 | `MM_FORMAT=F` | same as `--format`, for the wrapper; `--format` wins | |
 | `MM_ENCODER_OPTS=LIST` | same as `--encoder-opts`, for the wrapper; the option wins | |
+| `MM_MAX_WIDTH=N`, `MM_MAX_HEIGHT=N` | same as `--max-width` and `--max-height`, for the wrapper; the options win | |
 | `MEDIAMILL_IMAGE` | image the wrapper runs | `ghcr.io/gidw/mediamill:latest` |
 
 Exit codes: `0` success, `1` usage or input error, `2` finished but one or more files failed (see the `FAIL` lines), `3` output name clashes, nothing converted (see the `CLASH` lines).
@@ -186,12 +198,12 @@ Inside the image the tool is `/usr/local/bin/mediamill` (from `libexec/` in this
 
 ```sh
 podman build -t localhost/mediamill:dev .          # builds libvips against mozjpeg; the build fails if that linkage is lost
-test/worker.test.sh                                # per-file worker: naming, encoder options, skip/force, failure and signal cleanup
+test/worker.test.sh                                # per-file worker: naming, encoder options, size limits, skip/force, failure and signal cleanup
 test/clash.test.sh                                 # clash preflight (vips/ffmpeg stubbed, runs anywhere)
 test/cli.test.sh                                   # option and MM_JOBS validation (no media tools needed)
 test/opts.test.sh                                  # --encoder-opts merging and validation (zsh only)
 test/pdf.test.sh                                   # PDF input flow
-test/single.test.sh                                # single-file mode per --format, --encoder-opts preflight
+test/single.test.sh                                # single-file mode per --format, --encoder-opts preflight, size limits
 test/wrapper.test.sh                               # host wrapper: the podman command it builds (podman stubbed)
 test/syntax.test.sh                                # zsh -n on every script
 ```

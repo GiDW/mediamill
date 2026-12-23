@@ -47,6 +47,10 @@ assert "--format jxl: two .jxl"               '[[ $rc -eq 0 && -s "$w/jxl/0000.j
 assert "--format jxl: outputs are jpeg xl"    '[[ "$(vipsheader -f vips-loader "$w/jxl/0000.jxl")" == jxlload ]]'
 assert "--format jxl: JXL status lines"       'grep -q "^JXL 0000.png$" outj.txt && grep -q "^JXL 0001.jpg$" outj.txt'
 
+# --max-width applies to the extracted images
+"$mm" --max-width 5 "$pdf" "$w/small" >/dev/null 2>&1; rc=$?
+assert "--max-width 5: extracted images are 5 wide" '[[ $rc -eq 0 && "$(vipsheader -f width "$w/small/0000.jpg")" == 5 && "$(vipsheader -f width "$w/small/0001.jpg")" == 5 ]]'
+
 # --quiet: nothing on stdout
 q="$("$mm" --quiet --force "$pdf" "$w/quiet" 2>&1)"; rc=$?
 assert "--quiet silent, exit 0"               '[[ $rc -eq 0 && -z "$q" ]]'

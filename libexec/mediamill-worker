@@ -2,8 +2,8 @@
 # Convert ONE file. Invoked by libexec/mediamill (directly or via xargs -P).
 # Usage: mediamill-worker <absolute-file>
 # Env (all optional except the roots in directory mode): MM_IN_ROOT, MM_OUT_ROOT, MM_FORMAT
-# (jpg|jxl|avif, default jpg), MM_ENCODER_OPTS (settings that replace the format's defaults), MM_FORCE,
-# MM_VIPS, MM_VIPSHEADER, MM_FFMPEG.
+# (jpg|jxl|avif, default jpg), MM_ENCODER_OPTS (settings that replace the format's defaults), MM_MAX_WIDTH,
+# MM_MAX_HEIGHT (pixels, empty = no limit), MM_FORCE, MM_VIPS, MM_VIPSHEADER, MM_FFMPEG.
 set -u
 readonly file="$1"
 # Trailing slashes are stripped so "${file#${in_root}/}" maps in -> out correctly with MM_IN_ROOT=/in/.
@@ -16,6 +16,8 @@ source "${0:A:h}/mediamill-lib.zsh" || exit 1
 readonly format="${MM_FORMAT:-jpg}"
 mm_vips_opts "$format"; mm_merge_opts "$REPLY" "${MM_ENCODER_OPTS:-}"; readonly vips_opts="$REPLY"
 mm_format_tag "$format"; readonly pic_tag="$REPLY"
+readonly max_w="${MM_MAX_WIDTH:-}" max_h="${MM_MAX_HEIGHT:-}"
+mm_scale_filter "$max_w" "$max_h"; readonly scale_filter="$REPLY"
 # jpg converts to sRGB; jxl/avif keep the source profile. Without --export-profile, thumbnail
 # still turns CMYK into sRGB, so only the wide-gamut RGB cases differ.
 typeset -a colour_opts=()
@@ -53,13 +55,15 @@ convert_to() {
   case "$kind" in
     # thumbnail, not copy: it applies EXIF orientation to the pixels and (jpg) converts an
     # embedded ICC profile (Display P3 from iPhones, CMYK) to sRGB; keep= then drops the metadata.
-    # The bound is VIPS_MAX_COORD with --size down, so nothing is ever resized. Untagged,
-    # upright sources come out byte-identical to a plain copy.
-    image) "$vips_bin" thumbnail "$file" "${tmp}${vips_opts}" 10000000 --size down $colour_opts \
+    # --size down never enlarges. A side without a limit gets VIPS_MAX_COORD, which nothing
+    # reaches; --height must be passed too, because it defaults to the width. With no limits
+    # untagged, upright sources come out byte-identical to a plain copy.
+    image) "$vips_bin" thumbnail "$file" "${tmp}${vips_opts}" "${max_w:-10000000}" \
+             --height "${max_h:-10000000}" --size down $colour_opts \
              2>"$errf" || rc=$? ;;
     video) "$ffmpeg_bin" -nostdin -hide_banner -loglevel error -y -i "$file" \
              -movflags faststart -pix_fmt yuv420p \
-             -vf 'scale=trunc(iw/2)*2:trunc(ih/2)*2' -crf 24 -preset slow \
+             -vf "$scale_filter" -crf 24 -preset slow \
              "$tmp" 2>"$errf" || rc=$? ;;
   esac
   if (( rc != 0 )); then

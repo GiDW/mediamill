@@ -60,4 +60,33 @@ assert "bad MM_ENCODER_OPTS: usage error"       '[[ $rc -eq 1 ]] && grep -q "^MM
 run MM_ENCODER_OPTS='Q=]' -- --encoder-opts Q=60
 assert "valid --encoder-opts overrides bad MM_ENCODER_OPTS" '[[ $rc -eq 0 ]]'
 
+# --max-width / --max-height: whole pixels, 1 to 10000000, no leading zero (it could read as octal)
+for o in width height; do
+  v="MM_MAX_${(U)o}"
+  for bad in 0 abc -1 1.5 100px 010 10000001 99999999999999999999 ""; do
+    run -- --max-$o "$bad"
+    assert "--max-$o '$bad': usage error"       '[[ $rc -eq 1 ]] && grep -q "^usage:" "$w/err"'
+  done
+  run -- --max-$o=0
+  assert "--max-$o=0: usage error"              '[[ $rc -eq 1 ]] && grep -q "^usage:" "$w/err"'
+  "$mm" --max-$o >/dev/null 2>"$w/err"; rc=$?
+  assert "--max-$o without a value: usage error" '[[ $rc -eq 1 ]] && grep -q "^usage:" "$w/err"'
+  run -- --max-$o 1920
+  assert "--max-$o 1920 accepted"               '[[ $rc -eq 0 ]]'
+  run -- --max-$o=10000000
+  assert "--max-$o=10000000 accepted"           '[[ $rc -eq 0 ]]'
+  run $v=1920 --
+  assert "$v=1920 accepted"                     '[[ $rc -eq 0 ]]'
+  run $v=big --
+  assert "bad $v: usage error"                  '[[ $rc -eq 1 ]] && grep -q "^$v must be a whole number of pixels from 1 to 10000000, got: big" "$w/err"'
+  run $v=big -- --max-$o 1920
+  assert "valid --max-$o overrides bad $v"      '[[ $rc -eq 0 ]]'
+done
+
+# --help explains the size limits with examples; a mistake prints only the short usage
+"$mm" --help >/dev/null 2>"$w/err"
+assert "--help: usage, size limits and examples" 'grep -q "^usage:" "$w/err" && grep -q "^  --max-width N " "$w/err" && grep -q "^  --max-height N " "$w/err" && grep -q "^Examples:" "$w/err"'
+run -- --max-width 0
+assert "usage error: short text, points to --help" 'grep -q "mediamill --help" "$w/err" && ! grep -q "^Examples:" "$w/err"'
+
 print "failures: $fails"; exit $(( fails > 0 ))

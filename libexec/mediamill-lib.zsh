@@ -27,6 +27,21 @@ mm_valid_opts() {
   done
 }
 
+# Succeeds if $1 is a usable size limit in pixels: 1 to 10000000 (libvips' VIPS_MAX_COORD), no
+# leading zero. The length check comes first because zsh wraps numbers that overflow.
+mm_valid_max() { [[ ${#1} -le 8 && "$1" == [1-9]* && "$1" == <1-10000000> ]] }
+
+# REPLY = the ffmpeg scale filter for the limits $1 (width) and $2 (height), empty = no limit.
+# yuv420p needs even dimensions, so both are rounded down (but never below 2). The products are
+# divided last: iw*(H/ih) can land just under a whole number and lose two pixels.
+mm_scale_filter() {
+  local w="iw" h="ih"
+  if [[ -z "$1$2" ]]; then REPLY='scale=trunc(iw/2)*2:trunc(ih/2)*2'; return; fi
+  [[ -n "$1" ]] && { w="min($w,$1)"; h="min($h,ih*$1/iw)" }
+  [[ -n "$2" ]] && { w="min($w,iw*$2/ih)"; h="min($h,$2)" }
+  REPLY="scale=w='max(2,trunc($w/2)*2)':h='max(2,trunc($h/2)*2)'"
+}
+
 # REPLY = the defaults $1 ("[a,b=1,...]") with each setting of $2 ("b=2,c") replacing the one of
 # the same name in place, or appended when new. A bare switch (interlace) is replaced by
 # interlace=false the same way. Names compare with _ and - as equal, as vips treats them.

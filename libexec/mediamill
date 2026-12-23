@@ -2,7 +2,7 @@
 # mediamill — batch image → optimised JPEG (vips+mozjpeg), JPEG XL or AVIF; gif → mp4 (ffmpeg),
 # rest copied.
 # Usage:
-#   mediamill [--jobs N] [--force] [--format jpg|jxl|avif] [--encoder-opts LIST] <input-dir> <output-dir>
+#   mediamill [--jobs N] [--force] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <input-dir> <output-dir>
 #   mediamill [--format F] <image-or-gif> [<output-file>]  (no output: <stem>.<F>|.mp4 in cwd, never overwrites)
 #   mediamill [--jobs N] [--force] [--format F] [--extract-only] <file.pdf> [<out-dir>]
 set -u
@@ -14,11 +14,39 @@ export MM_FORCE="${MM_FORCE:-0}"
 readonly worker="${MM_WORKER:-${here}/mediamill-worker}"
 source "${here}/mediamill-lib.zsh" || exit 1
 
-usage() {
-  print -u2 -- "usage: mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] <input-dir> <output-dir>"
-  print -u2 -- "       mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] <image|gif> [<output-file>]"
-  print -u2 -- "       mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--extract-only] <file.pdf> [<out-dir>]"
+usage_lines() {
+  print -u2 -- "usage: mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <input-dir> <output-dir>"
+  print -u2 -- "       mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <image|gif> [<output-file>]"
+  print -u2 -- "       mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--extract-only] <file.pdf> [<out-dir>]"
   print -u2 -- "       LIST: encoder settings that replace the defaults, e.g. Q=65,effort=6"
+  print -u2 -- "       --max-width, --max-height: shrink larger images and gifs to fit within N pixels"
+}
+# After a mistake: the short form, so the error message above it stays visible.
+usage() { usage_lines; print -u2 -- "       mediamill --help explains the size limits, with examples"; exit 1 }
+# --help: the short form plus details.
+help() {
+  usage_lines
+  print -u2 -r -- '
+Size limits:
+  --max-width N    shrink images and gifs wider than N pixels
+  --max-height N   shrink images and gifs higher than N pixels
+
+  Use one or both; with both, the result fits within both. The aspect ratio is kept and
+  smaller files are never enlarged. Limits apply to the picture as displayed (after EXIF
+  rotation). MP4 dimensions are rounded down to even numbers (minimum 2). Copied files, such
+  as existing mp4, avif and jxl, and --extract-only output keep their size.
+  Existing outputs are not redone when only a limit changes: add --force.
+  MM_MAX_WIDTH and MM_MAX_HEIGHT set the same limits; the options win.
+
+Examples:
+  mediamill --max-width 1920 photos web
+      a 4000x3000 photo becomes 1920x1440, a 1200x800 one stays 1200x800
+  mediamill --max-width 2048 --max-height 2048 photos web
+      longest side at most 2048: 4000x3000 becomes 2048x1536, 3000x4000 becomes 1536x2048
+  mediamill --force --max-height 1080 photos web
+      redo existing outputs with a new limit
+  mediamill --max-width 480 funny.gif small.mp4
+      a single file'
   exit 1
 }
 ncpu() { nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || print 4 }
@@ -40,10 +68,14 @@ while (( $# )) && [[ "$1" == --* ]]; do
     --format=*) format="${1#--format=}"; format_opt=1; shift ;;
     --encoder-opts) (( $# >= 2 )) || usage; enc="$2"; enc_opt=1; shift 2 ;;
     --encoder-opts=*) enc="${1#--encoder-opts=}"; enc_opt=1; shift ;;
+    --max-width) mm_valid_max "${2:-}" || usage; export MM_MAX_WIDTH="$2"; shift 2 ;;
+    --max-width=*) mm_valid_max "${1#*=}" || usage; export MM_MAX_WIDTH="${1#*=}"; shift ;;
+    --max-height) mm_valid_max "${2:-}" || usage; export MM_MAX_HEIGHT="$2"; shift 2 ;;
+    --max-height=*) mm_valid_max "${1#*=}" || usage; export MM_MAX_HEIGHT="${1#*=}"; shift ;;
     --force) export MM_FORCE=1; shift ;;
     --quiet) quiet=1; shift ;;
     --extract-only) extract_only=1; shift ;;
-    --help) usage ;;
+    --help) help ;;
     *) print -u2 -- "unknown option $1"; usage ;;
   esac
 done
@@ -66,6 +98,11 @@ else
     print -u2 -r -- "MM_ENCODER_OPTS must be a comma-separated list of name or name=value, got: $enc"; usage }
 fi
 export MM_ENCODER_OPTS="$enc"
+# The options were checked above and replaced the variables, so this only catches bad variables.
+for v in MM_MAX_WIDTH MM_MAX_HEIGHT; do
+  [[ -z "${(P)v:-}" ]] || mm_valid_max "${(P)v}" || {
+    print -u2 -r -- "$v must be a whole number of pixels from 1 to 10000000, got: ${(P)v}"; usage }
+done
 (( $# >= 1 && $# <= 2 )) || usage
 input="$1"; output="${2:-}"
 # --quiet: strict — nothing on stdout, for this script and the workers that inherit it.
