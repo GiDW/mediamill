@@ -83,9 +83,18 @@ for o in width height; do
   assert "valid --max-$o overrides bad $v"      '[[ $rc -eq 0 ]]'
 done
 
-# --help explains the size limits with examples; a mistake prints only the short usage
+# --help explains the options with examples; a mistake prints only the short usage
 "$mm" --help >/dev/null 2>"$w/err"
 assert "--help: usage, size limits and examples" 'grep -q "^usage:" "$w/err" && grep -q "^  --max-width N " "$w/err" && grep -q "^  --max-height N " "$w/err" && grep -q "^Examples:" "$w/err"'
+# every option is explained, and the encoder defaults shown are the ones the worker uses
+for o in "--format F" "--encoder-opts LIST" "--jobs N" --force --quiet --extract-only --help; do
+  assert "--help explains $o"                   'grep -q -e "^  $o  " "$w/err"'
+done
+source "$here/../libexec/mediamill-lib.zsh"
+for f in $mm_formats; do
+  mm_vips_opts "$f"; defaults="${${REPLY#\[}%\]}"
+  assert "--help prints the $f encoder defaults" '[[ -n "$defaults" ]] && grep -qE "^  $f +$defaults\$" "$w/err"'
+done
 run -- --max-width 0
 assert "usage error: short text, points to --help" 'grep -q "mediamill --help" "$w/err" && ! grep -q "^Examples:" "$w/err"'
 

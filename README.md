@@ -78,6 +78,8 @@ mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts
 mediamill --help
 ```
 
+`--help` explains every option and prints the default encoder settings of each format.
+
 Convert a whole tree. The output directory is created if needed and must not be the input or inside it:
 
 ```sh
