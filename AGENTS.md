@@ -1,6 +1,6 @@
 # AGENTS.md
 
-mediamill converts a tree of images to optimised JPEG (libvips built against mozjpeg), GIFs to MP4 (ffmpeg), and copies everything else. It ships as a container image, `ghcr.io/gidw/mediamill`. `README.md` is the user documentation; this file is for working on the code.
+mediamill converts a tree of images to optimised JPEG (libvips built against mozjpeg), GIFs to MP4 (ffmpeg), and copies everything else (WebP too, unless `--convert-webp`). It ships as a container image, `ghcr.io/gidw/mediamill`. `README.md` is the user documentation; this file is for working on the code.
 
 ## Layout
 

@@ -83,11 +83,23 @@ for o in width height; do
   assert "valid --max-$o overrides bad $v"      '[[ $rc -eq 0 ]]'
 done
 
+# --convert-webp / MM_CONVERT_WEBP: a switch, the variable takes 0 or 1
+run -- --convert-webp
+assert "--convert-webp accepted"                '[[ $rc -eq 0 ]]'
+for ok in 0 1 ""; do
+  run MM_CONVERT_WEBP="$ok" --
+  assert "MM_CONVERT_WEBP='$ok' accepted"       '[[ $rc -eq 0 ]]'
+done
+run MM_CONVERT_WEBP=yes --
+assert "MM_CONVERT_WEBP=yes: usage error"       '[[ $rc -eq 1 ]] && grep -q "^MM_CONVERT_WEBP must be 0 or 1, got: yes" "$w/err"'
+run MM_CONVERT_WEBP=yes -- --convert-webp
+assert "--convert-webp overrides bad MM_CONVERT_WEBP" '[[ $rc -eq 0 ]]'
+
 # --help explains the options with examples; a mistake prints only the short usage
 "$mm" --help >/dev/null 2>"$w/err"
 assert "--help: usage, size limits and examples" 'grep -q "^usage:" "$w/err" && grep -q "^  --max-width N " "$w/err" && grep -q "^  --max-height N " "$w/err" && grep -q "^Examples:" "$w/err"'
 # every option is explained, and the encoder defaults shown are the ones the worker uses
-for o in "--format F" "--encoder-opts LIST" "--jobs N" --force --quiet --extract-only --help; do
+for o in "--format F" "--encoder-opts LIST" --convert-webp "--jobs N" --force --quiet --extract-only --help; do
   assert "--help explains $o"                   'grep -q -e "^  $o  " "$w/err"'
 done
 source "$here/../libexec/mediamill-lib.zsh"

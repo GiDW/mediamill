@@ -61,10 +61,12 @@ mm_merge_opts() {
 # REPLY = the stdout status tag for format $1 (JPG, JXL, AVIF).
 mm_format_tag() { REPLY="${(U)1}" }
 
-# REPLY = image | video | other, for a lowercase extension $1.
+# REPLY = image | video | other, for a lowercase extension $1. Only the extension counts, never the
+# content. webp is already compact, so it is copied (other) unless MM_CONVERT_WEBP is 1.
 mm_kind() {
   case "$1" in
-    jpg|jpeg|jp2|jfif|pjpeg|pjp|png|webp|heic) REPLY=image ;;
+    jpg|jpeg|jp2|jfif|pjpeg|pjp|png|heic) REPLY=image ;;
+    webp) [[ "${MM_CONVERT_WEBP:-0}" == 1 ]] && REPLY=image || REPLY=other ;;
     gif) REPLY=video ;;
     *) REPLY=other ;;
   esac

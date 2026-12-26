@@ -29,7 +29,7 @@ assert "jpeg + png: summary on stderr"         'grep -q "^mediamill: 1 output na
 assert "jpeg + png: stdout empty"              '[[ ! -s "$w/ext/log" ]]'
 
 mk three a/x.heic a/x.webp a/x.jpg
-run three
+run three --convert-webp
 assert "three sources: one group of three"    'grep -qxF "CLASH a/x.jpg <- a/x.heic, a/x.jpg, a/x.webp" "$w/three/err"'
 
 mk gif clip.gif clip.mp4
@@ -42,11 +42,11 @@ assert "target is a directory: clash"          '[[ $rc -eq 3 ]] && grep -qxF "CL
 
 # Targets that differ only in case clash: on case-insensitive filesystems they are one file.
 mk case Pic.png pic.webp
-run case
+run case --convert-webp
 assert "case-only target difference: clash"   '[[ $rc -eq 3 ]] && grep -qxF "CLASH Pic.jpg <- Pic.png, pic.webp" "$w/case/err"'
 
 mk many b.png b.webp c.gif c.mp4
-run many
+run many --convert-webp
 assert "two groups: two CLASH lines, sorted"   '[[ "$(grep "^CLASH" "$w/many/err" | cut -d" " -f2 | tr "\n" " ")" == "b.jpg c.mp4 " ]]'
 assert "two groups: count in summary"          'grep -q "^mediamill: 2 output name(s)" "$w/many/err"'
 
@@ -73,5 +73,20 @@ assert "jpg: x.png + x.avif: no clash"         '[[ $rc -eq 0 && -f "$w/fmt/out/x
 mk jxl a.png
 run jxl --format jxl
 assert "jxl: a.png -> a.jxl"                   '[[ $rc -eq 0 && -f "$w/jxl/out/a.jxl" && ! -e "$w/jxl/out/a.jpg" ]]'
+
+# webp is copied by default, so it keeps its name and does not clash; with --convert-webp it does
+mk webp x.webp x.jpg y.webp y.png
+run webp
+assert "webp default: no clash, all four written" '[[ $rc -eq 0 && "$(ls "$w/webp/out" | tr "\n" " ")" == "x.jpg x.webp y.jpg y.webp " ]]'
+assert "webp default: CP line, bytes unchanged" 'grep -qx "CP x.webp" "$w/webp/log" && cmp -s "$w/webp/in/x.webp" "$w/webp/out/x.webp"'
+rm -rf -- "$w/webp/out"
+run webp --convert-webp
+assert "--convert-webp: both pairs clash, nothing written" '[[ $rc -eq 3 && ! -e "$w/webp/out" ]] && grep -qxF "CLASH x.jpg <- x.jpg, x.webp" "$w/webp/err" && grep -qxF "CLASH y.jpg <- y.png, y.webp" "$w/webp/err"'
+# An output made by an earlier converting run stays; the copy lands next to it
+mk old z.webp
+run old --convert-webp
+assert "--convert-webp: z.webp -> z.jpg"       '[[ $rc -eq 0 && -f "$w/old/out/z.jpg" && ! -e "$w/old/out/z.webp" ]]'
+run old
+assert "earlier z.jpg kept next to the copied z.webp" '[[ $rc -eq 0 && -f "$w/old/out/z.jpg" && -f "$w/old/out/z.webp" ]]'
 
 print "failures: $fails"; exit $(( fails > 0 ))

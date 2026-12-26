@@ -1,9 +1,9 @@
 #!/usr/bin/env zsh
 # mediamill — batch image → optimised JPEG (vips+mozjpeg), JPEG XL or AVIF; gif → mp4 (ffmpeg),
-# rest copied.
+# rest (webp too, unless --convert-webp) copied.
 # Usage:
-#   mediamill [--jobs N] [--force] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <input-dir> <output-dir>
-#   mediamill [--format F] <image-or-gif> [<output-file>]  (no output: <stem>.<F>|.mp4 in cwd, never overwrites)
+#   mediamill [--jobs N] [--force] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--convert-webp] <input-dir> <output-dir>
+#   mediamill [--format F] [--convert-webp] <image-or-gif> [<output-file>]  (no output: <stem>.<F>|.mp4|.webp in cwd, never overwrites)
 #   mediamill [--jobs N] [--force] [--format F] [--extract-only] <file.pdf> [<out-dir>]
 set -u
 readonly here="${0:A:h}" self="${0:A}"
@@ -15,8 +15,8 @@ readonly worker="${MM_WORKER:-${here}/mediamill-worker}"
 source "${here}/mediamill-lib.zsh" || exit 1
 
 usage_lines() {
-  print -u2 -- "usage: mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <input-dir> <output-dir>"
-  print -u2 -- "       mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <image|gif> [<output-file>]"
+  print -u2 -- "usage: mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--convert-webp] <input-dir> <output-dir>"
+  print -u2 -- "       mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--convert-webp] <image|gif> [<output-file>]"
   print -u2 -- "       mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--extract-only] <file.pdf> [<out-dir>]"
   print -u2 -- "       LIST: encoder settings that replace the defaults, e.g. Q=65,effort=6"
   print -u2 -- "       --max-width, --max-height: shrink larger images and gifs to fit within N pixels"
@@ -33,13 +33,15 @@ Options:
   --encoder-opts LIST  change encoder settings of the chosen format, see below
   --max-width N        shrink wider images and gifs, see below (default: no limit)
   --max-height N       shrink higher images and gifs, see below (default: no limit)
+  --convert-webp       convert webp images to the chosen format (default: copy them unchanged)
   --jobs N             files converted in parallel (default: number of CPUs, here $(ncpu))
   --force              redo outputs that are already up to date (default: skip them)
   --quiet              print nothing on stdout; failures still go to stderr
   --extract-only       pdf input only: extract the images, do not convert them
   --help               show this text
 
-  MM_FORMAT, MM_ENCODER_OPTS and MM_JOBS set the same as the options; the options win.
+  MM_FORMAT, MM_ENCODER_OPTS, MM_JOBS and MM_CONVERT_WEBP=1 set the same as the options; the
+  options win.
 
 Formats:
   jpg    opens everywhere; colours are converted to sRGB, transparency is flattened
@@ -75,7 +77,8 @@ Size limits:
   Use one or both; with both, the result fits within both. The aspect ratio is kept and
   smaller files are never enlarged. Limits apply to the picture as displayed (after EXIF
   rotation). MP4 dimensions are rounded down to even numbers (minimum 2). Copied files, such
-  as existing mp4, avif and jxl, and --extract-only output keep their size.
+  as webp (without --convert-webp) and existing mp4, avif and jxl, and --extract-only output
+  keep their size.
   Existing outputs are not redone when only a limit changes: add --force.
   MM_MAX_WIDTH and MM_MAX_HEIGHT set the same limits; the options win.
 
@@ -115,6 +118,7 @@ while (( $# )) && [[ "$1" == --* ]]; do
     --max-width=*) mm_valid_max "${1#*=}" || usage; export MM_MAX_WIDTH="${1#*=}"; shift ;;
     --max-height) mm_valid_max "${2:-}" || usage; export MM_MAX_HEIGHT="$2"; shift 2 ;;
     --max-height=*) mm_valid_max "${1#*=}" || usage; export MM_MAX_HEIGHT="${1#*=}"; shift ;;
+    --convert-webp) export MM_CONVERT_WEBP=1; shift ;;
     --force) export MM_FORCE=1; shift ;;
     --quiet) quiet=1; shift ;;
     --extract-only) extract_only=1; shift ;;
@@ -146,6 +150,9 @@ for v in MM_MAX_WIDTH MM_MAX_HEIGHT; do
   [[ -z "${(P)v:-}" ]] || mm_valid_max "${(P)v}" || {
     print -u2 -r -- "$v must be a whole number of pixels from 1 to 10000000, got: ${(P)v}"; usage }
 done
+[[ "${MM_CONVERT_WEBP:-0}" == (0|1) ]] || {
+  print -u2 -r -- "MM_CONVERT_WEBP must be 0 or 1, got: $MM_CONVERT_WEBP"; usage }
+export MM_CONVERT_WEBP="${MM_CONVERT_WEBP:-0}"
 (( $# >= 1 && $# <= 2 )) || usage
 input="$1"; output="${2:-}"
 # --quiet: strict — nothing on stdout, for this script and the workers that inherit it.
@@ -219,7 +226,12 @@ if [[ -f "$input" ]]; then
   case "$REPLY" in
     image) out_ext="$MM_FORMAT"; ok_ext=("$MM_FORMAT"); [[ "$MM_FORMAT" == jpg ]] && ok_ext+=(jpeg) ;;
     video) out_ext="$MM_VID_EXT"; ok_ext=() ;;
-    *) print -u2 -- "unsupported file type: .$ext_lower"; exit 1 ;;
+    *) [[ "$ext_lower" == webp ]] || { print -u2 -- "unsupported file type: .$ext_lower"; exit 1 }
+       # Copied, so the extension stays as it is, and another one would mislabel the file.
+       out_ext="${input:e}"; ok_ext=()
+       if [[ -n "$output" && "${${output:e}:l}" != webp ]]; then
+         print -u2 -r -- "output must end in .webp, because webp is copied; use --convert-webp to convert it: $output"; exit 1
+       fi ;;
   esac
   # The bytes follow --format, so an explicit name must carry that format's extension.
   if [[ -n "$output" ]] && (( ${#ok_ext} && ! ${ok_ext[(Ie)${${output:e}:l}]} )); then

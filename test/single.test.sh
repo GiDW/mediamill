@@ -40,4 +40,23 @@ mkdir -p "$w/wtree"; cp "$w/wide.png" "$w/wtree/"
 "$mm" --max-height=20 "$w/wtree" "$w/wout" >/dev/null 2>&1
 assert "directory mode: --max-height=20: 40x20"   '[[ "$(vipsheader -f width "$w/wout/wide.jpg")x$(vipsheader -f height "$w/wout/wide.jpg")" == 40x20 ]]'
 
+# webp is copied unless --convert-webp; an explicit output name must match what is written
+vips black "$w/p.webp" 40 20; cp "$w/p.webp" "$w/UP.WEBP"
+"$mm" "$w/p.webp" >/dev/null 2>&1; rc=$?
+assert "webp, no output: copied as p.webp"        '[[ $rc -eq 0 && ! -e p.jpg ]] && cmp -s "$w/p.webp" p.webp'
+"$mm" "$w/p.webp" >/dev/null 2>&1
+assert "webp, second run: p_2.webp"               'cmp -s "$w/p.webp" p_2.webp'
+"$mm" "$w/UP.WEBP" >/dev/null 2>&1; rc=$?
+assert "webp, uppercase extension kept"           '[[ $rc -eq 0 && -n "$(ls | grep -x UP.WEBP)" ]]'
+"$mm" --format avif --max-width 10 "$w/UP.WEBP" "$w/o/q.webp" >/dev/null 2>&1; rc=$?
+assert "webp to explicit .webp: copied, limits and format ignored" '[[ $rc -eq 0 ]] && cmp -s "$w/p.webp" "$w/o/q.webp"'
+"$mm" "$w/p.webp" "$w/o/p.jpg" >/dev/null 2>"$w/err"; rc=$?
+assert "webp to .jpg: exit 1, nothing written, names --convert-webp" '[[ $rc -eq 1 && ! -e "$w/o/p.jpg" ]] && grep -q "^output must end in .webp.*--convert-webp" "$w/err"'
+"$mm" --convert-webp --max-width 10 "$w/p.webp" "$w/o/p.jpg" >/dev/null 2>&1; rc=$?
+assert "--convert-webp to .jpg: real jpeg, limit applied" '[[ $rc -eq 0 && "$(vipsheader -f vips-loader "$w/o/p.jpg")" == jpegload && "$(vipsheader -f width "$w/o/p.jpg")" == 10 ]]'
+MM_CONVERT_WEBP=1 "$mm" "$w/p.webp" >/dev/null 2>&1; rc=$?
+assert "MM_CONVERT_WEBP=1, no output: p.jpg"      '[[ $rc -eq 0 && "$(vipsheader -f vips-loader p.jpg)" == jpegload ]]'
+"$mm" --convert-webp "$w/p.webp" "$w/o/r.webp" >/dev/null 2>"$w/err"; rc=$?
+assert "--convert-webp to .webp: exit 1, nothing written" '[[ $rc -eq 1 && ! -e "$w/o/r.webp" ]] && grep -q "^output must end in .jpg for --format jpg" "$w/err"'
+
 print "failures: $fails"; exit $(( fails > 0 ))

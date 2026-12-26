@@ -137,6 +137,30 @@ for t in "- - wide 202x102" "101 - wide 100x50" "- 51 wide 100x50" "- 101 tall 5
 done
 lim 1 1 notes.txt
 assert "limits leave copied files alone"     'cmp -s "$in/d/notes.txt" "$w/lim/d/notes.txt"'
+# webp: copied byte for byte by default, converted like any image with MM_CONVERT_WEBP=1
+vips copy "$in/d/noise.png" "$in/d/pic.webp[Q=80]"; sleep 1
+mkdir -p "$w/wp/d" "$w/wc/d"
+MM_OUT_ROOT="$w/wp" MM_MAX_WIDTH=10 "$worker" "$in/d/pic.webp" >"$w/line" 2>&1
+assert "webp copied unchanged, limits ignored" 'grep -qx "CP d/pic.webp" "$w/line" && cmp -s "$in/d/pic.webp" "$w/wp/d/pic.webp" && [[ ! -e "$w/wp/d/pic.jpg" ]]'
+MM_OUT_ROOT="$w/wp" "$worker" "$in/d/pic.webp" >"$w/line" 2>&1
+assert "webp copy up to date: SKIP"          'grep -qx "SKIP d/pic.webp" "$w/line"'
+MM_FORCE=1 MM_OUT_ROOT="$w/wp" "$worker" "$in/d/pic.webp" >"$w/line" 2>&1
+assert "webp copy with force: CP again"      'grep -qx "CP d/pic.webp" "$w/line"'
+MM_CONVERT_WEBP=1 MM_OUT_ROOT="$w/wc" "$worker" "$in/d/pic.webp" >"$w/line" 2>&1
+vips thumbnail "$in/d/pic.webp" "$w/refw.jpg[Q=75,keep=none,trellis-quant,interlace,optimize-coding,optimize-scans,quant-table=3,subsample_mode=on]" 10000000 --size down --export-profile srgb
+assert "MM_CONVERT_WEBP=1: byte-identical to the historic encode" 'grep -qx "JPG d/pic.webp" "$w/line" && cmp -s "$w/wc/d/pic.jpg" "$w/refw.jpg" && [[ ! -e "$w/wc/d/pic.webp" ]]'
+# The extension decides: webp data named .jpg is still converted, so a .jpg output is always a jpeg
+cp "$in/d/pic.webp" "$in/d/fake.jpg"; vips copy "$in/d/noise.png" "$w/t.jpg" && cp "$w/t.jpg" "$in/d/fake2.webp"
+MM_OUT_ROOT="$w/wp" "$worker" "$in/d/fake.jpg" >/dev/null 2>&1
+assert "webp data in .jpg: output is a real jpeg" '[[ "$(vipsheader -f vips-loader "$w/wp/d/fake.jpg")" == jpegload ]]'
+MM_OUT_ROOT="$w/wp" "$worker" "$in/d/fake2.webp" >/dev/null 2>&1
+assert "jpeg data in .webp: copied unchanged" 'cmp -s "$in/d/fake2.webp" "$w/wp/d/fake2.webp"'
+# A copy that dies half-way must not leave a truncated target: the next run would SKIP it.
+mkdir -p "$w/cpstub"; print -r -- '#!/bin/sh
+for a; do out="$a"; done; printf half > "$out"; exit 1' > "$w/cpstub/cp"; chmod +x "$w/cpstub/cp"
+rm -f -- "$w/wp/d/"*
+PATH="$w/cpstub:$PATH" MM_OUT_ROOT="$w/wp" "$worker" "$in/d/pic.webp" >/dev/null 2>"$w/err"; rc=$?
+assert "failed copy: FAIL, no partial or temp file" '[[ $rc -eq 1 && -z "$(ls -A "$w/wp/d")" ]] && grep -q "^FAIL d/pic.webp: copy failed" "$w/err"'
 "$worker" "$in/d/UP.PNG" >/dev/null;        assert "uppercase ext, stem kept" '[[ -s "$out/d/UP.jpg" ]]'
 # clashes are the dispatcher's job (preflight): the worker never renames, even next to a same-stem .jpg
 "$worker" "$in/d/coll.png" >/dev/null;      assert "no _2 rename in worker"   '[[ -s "$out/d/coll.jpg" && ! -e "$out/d/coll_2.jpg" ]]'

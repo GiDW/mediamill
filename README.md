@@ -1,6 +1,6 @@
 # mediamill
 
-Recursively converts a tree of images to optimised JPEG (libvips with mozjpeg), or on request to JPEG XL or AVIF, and animated GIFs to MP4 (ffmpeg), copying every other file unchanged. Directory structure is mirrored, files are processed in parallel, and re-runs only touch what changed.
+Recursively converts a tree of images to optimised JPEG (libvips with mozjpeg), or on request to JPEG XL or AVIF, and animated GIFs to MP4 (ffmpeg), copying every other file unchanged, WebP included. Directory structure is mirrored, files are processed in parallel, and re-runs only touch what changed.
 
 It runs as a container, so a Mac and a Linux server produce byte-identical output from one image: `ghcr.io/gidw/mediamill` (linux/amd64 and linux/arm64).
 
@@ -8,15 +8,18 @@ It runs as a container, so a Mac and a Linux server produce byte-identical outpu
 
 | Input extension (any case) | Result |
 |---|---|
-| `jpg` `jpeg` `jp2` `jfif` `pjpeg` `pjp` `png` `webp` `heic` | `<name>.jpg` (default), encoded with `Q=75, keep=none, trellis-quant, interlace, optimize-coding, optimize-scans, quant-table=3, subsample_mode=on`; EXIF orientation is applied to the pixels, an embedded colour profile (Display P3, CMYK) is converted to sRGB and transparency is flattened |
+| `jpg` `jpeg` `jp2` `jfif` `pjpeg` `pjp` `png` `heic` | `<name>.jpg` (default), encoded with `Q=75, keep=none, trellis-quant, interlace, optimize-coding, optimize-scans, quant-table=3, subsample_mode=on`; EXIF orientation is applied to the pixels, an embedded colour profile (Display P3, CMYK) is converted to sRGB and transparency is flattened |
 | the same, with `--format jxl` | `<name>.jxl` (libjxl, `Q=80`, default effort) |
 | the same, with `--format avif` | `<name>.avif` (AV1 via aom, `Q=55`, 4:4:4, 8-bit, `effort=4`) |
 | `gif` | `<name>.mp4`, `libx264 -crf 24 -preset slow`, `yuv420p`, even dimensions, `faststart` |
+| `webp` | copied as is, animated ones too; with `--convert-webp`, converted like the images above |
 | anything else (including existing `avif` and `jxl` files) | copied as is |
+
+WebP files are usually smaller than the JPEG they would become, and converting them loses quality, so they are copied unless you ask for `--convert-webp`. That option keeps only the first frame of an animated WebP. The extension decides, not the content: WebP data in a file called `x.jpg` is converted to a real JPEG, and an `x.webp` that holds something else is copied without a check.
 
 With `--format jxl` or `avif`, EXIF orientation is still applied, but the colour space is kept: a Display P3 photo stays P3, with its ICC profile embedded, and transparency is kept. CMYK sources are still converted to sRGB, and so are greyscale sources in AVIF (JPEG XL keeps them grey with their profile). Every other piece of metadata (EXIF, GPS, XMP, IPTC) is removed in all formats. HDR is not kept: an iPhone HDR photo comes out as its SDR base image (still P3), because the HEIC gain map is dropped. AVIF encoding is much slower than JPEG (about 13 s of CPU for a 12 MP photo, against under 1 s for JPEG).
 
-Every output name must come from exactly one source. Before converting anything, mediamill checks the whole tree for sources that would land on the same name, such as `IMG_0001.HEIC` + `IMG_0001.PNG` (both `IMG_0001.jpg`), `clip.gif` + `clip.mp4`, or `photo.png` next to a folder called `photo.jpg`, or with `--format avif`, `x.png` next to an `x.avif` that would be copied. Names are compared case-insensitively, so `Pic.png` + `pic.webp` counts too. If there are clashes it prints one `CLASH` line per output name, writes nothing and exits with `3`; rename the sources and run again:
+Every output name must come from exactly one source. Before converting anything, mediamill checks the whole tree for sources that would land on the same name, such as `IMG_0001.HEIC` + `IMG_0001.PNG` (both `IMG_0001.jpg`), `clip.gif` + `clip.mp4`, or `photo.png` next to a folder called `photo.jpg`, or with `--format avif`, `x.png` next to an `x.avif` that would be copied. Names are compared case-insensitively, so `Pic.png` + `pic.heic` counts too. `x.webp` next to `x.jpg` clashes only with `--convert-webp`. If there are clashes it prints one `CLASH` line per output name, writes nothing and exits with `3`; rename the sources and run again:
 
 ```text
 CLASH IMG_0001.jpg <- IMG_0001.HEIC, IMG_0001.PNG
@@ -61,10 +64,10 @@ To check what you have, compare the image's version label with `VERSION` on the 
 podman image inspect ghcr.io/gidw/mediamill:latest --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
 ```
 
-To stay on a fixed version instead of `latest`, set `MEDIAMILL_IMAGE` in your `~/.zshrc`. Every push publishes a `<version>` tag (the contents of `VERSION`, for example `1.0.0`) and a `sha-<short commit>` tag; weekly rebuilds add a `YYYYMMDD` tag:
+To stay on a fixed version instead of `latest`, set `MEDIAMILL_IMAGE` in your `~/.zshrc`. Every push publishes a `<version>` tag (the contents of `VERSION`, for example `2.0.0`) and a `sha-<short commit>` tag; weekly rebuilds add a `YYYYMMDD` tag:
 
 ```sh
-export MEDIAMILL_IMAGE=ghcr.io/gidw/mediamill:1.0.0
+export MEDIAMILL_IMAGE=ghcr.io/gidw/mediamill:2.0.0
 ```
 
 Old images are not removed by a pull. Reclaim the space with `podman image prune`.
@@ -72,8 +75,8 @@ Old images are not removed by a pull. Reclaim the space with `podman image prune
 ## Usage
 
 ```
-mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <input-dir> <output-dir>
-mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] <image|gif> [<output-file>]
+mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--convert-webp] <input-dir> <output-dir>
+mediamill [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--convert-webp] <image|gif> [<output-file>]
 mediamill [--jobs N] [--force] [--quiet] [--format jpg|jxl|avif] [--encoder-opts LIST] [--max-width N] [--max-height N] [--extract-only] <file.pdf> [<out-dir>]
 mediamill --help
 ```
@@ -106,6 +109,13 @@ mediamill --format avif ~/Pictures/2026-trip ~/Pictures/2026-trip-avif
 mediamill --format jxl ~/Pictures/IMG_0042.heic ~/Desktop/IMG_0042.jxl
 ```
 
+Convert WebP files too, instead of copying them. Without the option a single WebP is copied as well, and an explicit output file must then end in `.webp`; otherwise mediamill exits with `1`:
+
+```sh
+mediamill --convert-webp ~/Pictures/raw ~/Pictures/out
+mediamill --convert-webp ~/Downloads/picture.webp ~/Desktop/picture.jpg
+```
+
 Change single encoder settings. Each `name=value` replaces the default setting of that name, anything new is added, and the other defaults stay (the defaults are in the table under "What happens to each file"). A switch such as `interlace` is turned off with `interlace=false`; `_` and `-` in names are interchangeable:
 
 ```sh
@@ -122,7 +132,7 @@ mediamill --max-width 1920 ~/Pictures/raw ~/Pictures/web
 mediamill --max-width 2048 --max-height 2048 ~/Pictures/raw ~/Pictures/web   # longest side at most 2048
 ```
 
-The limits apply to the picture as displayed, after EXIF rotation. MP4 dimensions are rounded down to even numbers, with a minimum of 2. Files that are copied, such as existing `mp4`, `avif` and `jxl` files, keep their size, and so does everything with `--extract-only`. As with encoder settings, changing a limit does not redo existing outputs: use `--force` for that.
+The limits apply to the picture as displayed, after EXIF rotation. MP4 dimensions are rounded down to even numbers, with a minimum of 2. Files that are copied, such as `webp` (without `--convert-webp`) and existing `mp4`, `avif` and `jxl` files, keep their size, and so does everything with `--extract-only`. As with encoder settings, changing a limit does not redo existing outputs: use `--force` for that.
 
 Limit parallelism, for example on a shared machine:
 
@@ -150,7 +160,7 @@ mediamill --extract-only scans.pdf raw/   # keep the extracted files as they are
 
 ### Re-runs
 
-A target that already exists and is newer than its source is skipped, so interrupting a run and starting it again continues where it stopped, and adding new files to the input converts only those. `--force` rewrites everything. Outputs whose source was removed are never deleted.
+A target that already exists and is newer than its source is skipped, so interrupting a run and starting it again continues where it stopped, and adding new files to the input converts only those. `--force` rewrites everything. Outputs whose source was removed are never deleted. The same goes for outputs under another name: after switching `--format` or `--convert-webp`, the earlier `x.jpg` stays next to the new `x.webp`.
 
 Files are written to a temporary name and renamed when complete, so a killed run leaves no half-written output. Ctrl-C stops all workers.
 
@@ -165,11 +175,13 @@ Files are written to a temporary name and renamed when complete, so a killed run
 | `--encoder-opts LIST` | comma-separated encoder settings that replace the format's defaults | |
 | `--max-width N` | shrink images and GIFs wider than `N` pixels | no limit |
 | `--max-height N` | shrink images and GIFs higher than `N` pixels | no limit |
+| `--convert-webp` | convert WebP images to the output format instead of copying them | off |
 | `--extract-only` | PDF input only: stop after extraction and rename, do not convert | off |
 | `MM_JOBS=N` | same as `--jobs`, for the wrapper | |
 | `MM_FORMAT=F` | same as `--format`, for the wrapper; `--format` wins | |
 | `MM_ENCODER_OPTS=LIST` | same as `--encoder-opts`, for the wrapper; the option wins | |
 | `MM_MAX_WIDTH=N`, `MM_MAX_HEIGHT=N` | same as `--max-width` and `--max-height`, for the wrapper; the options win | |
+| `MM_CONVERT_WEBP=1` | same as `--convert-webp`, for the wrapper (`0` or empty: copy); the option wins | |
 | `MEDIAMILL_IMAGE` | image the wrapper runs | `ghcr.io/gidw/mediamill:latest` |
 
 Exit codes: `0` success, `1` usage or input error, `2` finished but one or more files failed (see the `FAIL` lines), `3` output name clashes, nothing converted (see the `CLASH` lines).
@@ -200,12 +212,12 @@ Inside the image the tool is `/usr/local/bin/mediamill` (from `libexec/` in this
 
 ```sh
 podman build -t localhost/mediamill:dev .          # builds libvips against mozjpeg; the build fails if that linkage is lost
-test/worker.test.sh                                # per-file worker: naming, encoder options, size limits, skip/force, failure and signal cleanup
+test/worker.test.sh                                # per-file worker: naming, encoder options, size limits, webp copy, skip/force, failure and signal cleanup
 test/clash.test.sh                                 # clash preflight (vips/ffmpeg stubbed, runs anywhere)
 test/cli.test.sh                                   # option and MM_JOBS validation (no media tools needed)
 test/opts.test.sh                                  # --encoder-opts merging and validation (zsh only)
 test/pdf.test.sh                                   # PDF input flow
-test/single.test.sh                                # single-file mode per --format, --encoder-opts preflight, size limits
+test/single.test.sh                                # single-file mode per --format, --encoder-opts preflight, size limits, webp
 test/wrapper.test.sh                               # host wrapper: the podman command it builds (podman stubbed)
 test/syntax.test.sh                                # zsh -n on every script
 ```

@@ -69,12 +69,14 @@ jobs:
           # corpus goes in a subdirectory: make-corpus.sh rm -rf's its target, which fails on a mount point
           docker run --rm -v "$PWD/test:/test:ro" -v /tmp/c:/c --entrypoint zsh "$ref" /test/make-corpus.sh /c/corpus 2
           docker run --rm -v /tmp/c/corpus:/in:ro -v /tmp/o:/out "$ref" --jobs 2 /in /out
-          # 2 each of jpg/PNG/webp/jp2 (+2 heic only if the image could encode them, it cannot)
-          test "$(find /tmp/o -name '*.jpg' | wc -l)" -ge 8
+          # 2 each of jpg/PNG/jp2 (+2 heic only if the image could encode them, it cannot)
+          test "$(find /tmp/o -name '*.jpg' | wc -l)" -ge 6
+          # webp is copied unchanged by default
+          cmp /tmp/c/corpus/Sub_Upper/pic_1.webp /tmp/o/Sub_Upper/pic_1.webp
           test -s /tmp/o/anim.mp4 && test -f /tmp/o/readme.txt
           # Clash preflight: two sources for one target -> exit 3, nothing written
           mkdir -p /tmp/k/in /tmp/k/out && chmod 777 /tmp/k/out && touch /tmp/k/in/x.png /tmp/k/in/x.webp
-          rc=0; docker run --rm -v /tmp/k/in:/in:ro -v /tmp/k/out:/out "$ref" /in /out 2>/tmp/k/err || rc=$?
+          rc=0; docker run --rm -v /tmp/k/in:/in:ro -v /tmp/k/out:/out "$ref" --convert-webp /in /out 2>/tmp/k/err || rc=$?
           test "$rc" = 3 && grep -qx 'CLASH x.jpg <- x.png, x.webp' /tmp/k/err && test -z "$(ls /tmp/k/out)"
           # EXIF orientation (needs libvips built with libexif): 32x16 tagged rotate-90 -> 16x32; y=30 exists only if rotated
           mkdir -p /tmp/r && chmod 777 /tmp/r

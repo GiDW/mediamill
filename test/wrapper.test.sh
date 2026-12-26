@@ -12,7 +12,7 @@ print -r -- '#!/bin/sh
 : > "$STUB_ARGS"; for a in "$@"; do printf "%s\n" "$a" >> "$STUB_ARGS"; done; exit "${STUB_RC:-0}"' > "$w/stub/podman"
 chmod +x "$w/stub/podman"
 export PATH="$w/stub:$PATH" STUB_ARGS="$w/args"
-unset MEDIAMILL_IMAGE MM_JOBS MM_FORMAT MM_ENCODER_OPTS MM_MAX_WIDTH MM_MAX_HEIGHT
+unset MEDIAMILL_IMAGE MM_JOBS MM_FORMAT MM_ENCODER_OPTS MM_MAX_WIDTH MM_MAX_HEIGHT MM_CONVERT_WEBP
 
 # run [args...]: from $w/cwd, stdin not a terminal (so no -it); rc in $rc, podman argv in $got
 run() { rm -f -- "$w/args"; (cd "$w/cwd" && "$wrapper" "$@" </dev/null >/dev/null 2>"$w/err"); rc=$?
@@ -50,6 +50,10 @@ run --max-width 1920 --max-height 1080 "$w/in" "$w/out"
 assert "--max-width/--max-height and values passed through" '[[ "$got" == "$(want -v "$w/in:/in:ro" -v "$w/out:/out" $img --max-width 1920 --max-height 1080 /in /out)" ]]'
 MM_MAX_WIDTH=1920 MM_MAX_HEIGHT=1080 run "$w/in" "$w/out"
 assert "MM_MAX_WIDTH and MM_MAX_HEIGHT forwarded" '[[ "$got" == "$(want -e MM_MAX_WIDTH -e MM_MAX_HEIGHT -v "$w/in:/in:ro" -v "$w/out:/out" $img /in /out)" ]]'
+run --convert-webp "$w/in" "$w/out"
+assert "--convert-webp passed through"            '[[ "$got" == "$(want -v "$w/in:/in:ro" -v "$w/out:/out" $img --convert-webp /in /out)" ]]'
+MM_CONVERT_WEBP=1 run "$w/in" "$w/out"
+assert "MM_CONVERT_WEBP forwarded"                '[[ "$got" == "$(want -e MM_CONVERT_WEBP -v "$w/in:/in:ro" -v "$w/out:/out" $img /in /out)" ]]'
 MM_JOBS=2 MM_FORMAT=avif run "$w/in" "$w/out"
 assert "MM_JOBS and MM_FORMAT forwarded"          '[[ "$got" == "$(want -e MM_JOBS -e MM_FORMAT -v "$w/in:/in:ro" -v "$w/out:/out" $img /in /out)" ]]'
 MEDIAMILL_IMAGE=localhost/mediamill:dev run "$w/in" "$w/out"

@@ -3,7 +3,7 @@
 # Usage: mediamill-worker <absolute-file>
 # Env (all optional except the roots in directory mode): MM_IN_ROOT, MM_OUT_ROOT, MM_FORMAT
 # (jpg|jxl|avif, default jpg), MM_ENCODER_OPTS (settings that replace the format's defaults), MM_MAX_WIDTH,
-# MM_MAX_HEIGHT (pixels, empty = no limit), MM_FORCE, MM_VIPS, MM_VIPSHEADER, MM_FFMPEG.
+# MM_MAX_HEIGHT (pixels, empty = no limit), MM_CONVERT_WEBP (1 = convert webp, else copy), MM_FORCE, MM_VIPS, MM_VIPSHEADER, MM_FFMPEG.
 set -u
 readonly file="$1"
 # Trailing slashes are stripped so "${file#${in_root}/}" maps in -> out correctly with MM_IN_ROOT=/in/.
@@ -91,6 +91,10 @@ case "$kind" in
   image|video) convert_to "$kind" "$REPLY" ;;
   other)
     if up_to_date "$dest"; then print -r -- "SKIP ${rel}"; exit 0; fi
-    cp -- "$file" "$dest" || fail "copy failed"
+    # Temp name + rename here too: a half-written copy is newer than its source, so the next run
+    # would skip it. The name is short because the copied name may already be at the 255-byte limit.
+    tmp="${dest:h}/.mmtmp$$"
+    cp -- "$file" "$tmp" && mv -f -- "$tmp" "$dest" || { cleanup; fail "copy failed" }
+    tmp=""
     print -r -- "CP ${rel}" ;;
 esac
